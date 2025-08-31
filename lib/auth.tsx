@@ -12,7 +12,8 @@ import {
 } from "firebase/auth"
 import { doc, setDoc, getDoc } from "firebase/firestore"
 import { auth, googleProvider, db } from "./firebase"
-import { verifyEmailExists } from "./emailjs"
+import { sendVerificationEmail } from "./emailjs"
+
 
 export const AUTH_ROLES = {
   USER: "user" as const,
@@ -107,7 +108,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(true)
 
       // Verify email exists using EmailJS
-      const emailExists = await verifyEmailExists(email)
+      const verificationLink = ""; // Provide the appropriate verification link here
+      const emailExists = await sendVerificationEmail(email, verificationLink)
       if (!emailExists) {
         return { success: false, error: "Email address does not exist or is invalid." }
       }
@@ -144,7 +146,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(true)
 
       // Verify email exists using EmailJS
-      const emailExists = await verifyEmailExists(email)
+      const verificationLink = ""; // Provide the appropriate verification link here
+      const emailExists = await sendVerificationEmail(email, verificationLink)
       if (!emailExists) {
         return { success: false, error: "Email address does not exist or is invalid." }
       }
