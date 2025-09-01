@@ -1,30 +1,46 @@
 "use client"
 
-import type React from "react"
-
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Plus, Edit, Trash2, Users, Calendar, MapPin, DollarSign, TrendingUp, Eye } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Label } from "@/components/ui/label"
+import { CalendarDays, Clock, MapPin, Users, Plus, Edit, Trash2, Eye } from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth"
-import { createEvent, updateEvent, deleteEvent, getEventsByOrganizer, type Event } from "@/lib/events"
-import { ImageUpload } from "@/components/image-upload"
+import { getEventsByOrganizer, createEvent, updateEvent, deleteEvent, type Event } from "@/lib/events"
 import { LazyImage } from "@/components/lazy-image"
+import { useRouter } from "next/navigation"
+
+const categories = ["Music", "Technology", "Sports", "Theater", "Dining", "Art", "Business", "Health", "Education", "Other"]
 
 export default function OrganizerPage() {
+  const { user, isLoading } = useAuth()
+  const router = useRouter()
   const [events, setEvents] = useState<Event[]>([])
   const [loading, setLoading] = useState(true)
-  const [newEvent, setNewEvent] = useState({
+  const [error, setError] = useState<string | null>(null)
+  const [showCreateDialog, setShowCreateDialog] = useState(false)
+  const [editingEvent, setEditingEvent] = useState<Event | null>(null)
+  const [deleteConfirmEvent, setDeleteConfirmEvent] = useState<Event | null>(null)
+  const [formData, setFormData] = useState({
     title: "",
     description: "",
     date: "",
@@ -35,651 +51,487 @@ export default function OrganizerPage() {
     maxAttendees: "",
     imageUrl: "",
   })
-  const [editingEvent, setEditingEvent] = useState<Event | null>(null)
-  const [isCreating, setIsCreating] = useState(false)
-  const [isUpdating, setIsUpdating] = useState(false)
-  const { user, logout } = useAuth()
-  const router = useRouter()
+  const [formLoading, setFormLoading] = useState(false)
 
   useEffect(() => {
-    if (!user || user.role !== "organizer") {
+    if (!isLoading && !user) {
       router.push("/login")
       return
     }
+    
+    if (user && user.role !== "organizer") {
+      router.push("/")
+      return
+    }
 
-    loadEvents()
-  }, [user, router])
+    if (user?.id) {
+      loadEvents()
+    }
+  }, [user, isLoading, router])
 
   const loadEvents = async () => {
-    if (!user) return
-
+    if (!user?.id) return
+    
     try {
       setLoading(true)
-      const organizerEvents = await getEventsByOrganizer(user.id)
-      setEvents(organizerEvents)
+      setError(null)
+      console.log("Loading events for organizer:", user.id)
+      const fetchedEvents = await getEventsByOrganizer(user.id)
+      console.log("Organizer events loaded:", fetchedEvents)
+      setEvents(fetchedEvents)
     } catch (error) {
-      console.error("Failed to load events:", error)
+      console.error("Failed to load organizer events:", error)
+      setError("Failed to load your events. Please try again.")
     } finally {
       setLoading(false)
     }
   }
 
-  const handleCreateEvent = async (e: React.FormEvent) => {
+  const resetForm = () => {
+    setFormData({
+      title: "",
+      description: "",
+      date: "",
+      time: "",
+      location: "",
+      category: "",
+      price: "",
+      maxAttendees: "",
+      imageUrl: "",
+    })
+    setEditingEvent(null)
+  }
+
+  const handleInputChange = (field: string, value: string) => {
+    setFormData(prev => ({
+      ...prev,
+      [field]: value
+    }))
+  }
+
+  const handleCreateEvent = () => {
+    resetForm()
+    setShowCreateDialog(true)
+  }
+
+  const handleEditEvent = (event: Event) => {
+    setFormData({
+      title: event.title,
+      description: event.description,
+      date: event.date.toISOString().split('T')[0],
+      time: event.time,
+      location: event.location,
+      category: event.category,
+      price: event.price.toString(),
+      maxAttendees: event.maxAttendees.toString(),
+      imageUrl: event.imageUrl,
+    })
+    setEditingEvent(event)
+    setShowCreateDialog(true)
+  }
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!user) return
 
     try {
-      setIsCreating(true)
+      setFormLoading(true)
 
       const eventData = {
-        title: newEvent.title,
-        description: newEvent.description,
-        date: new Date(newEvent.date),
-        time: newEvent.time,
-        location: newEvent.location,
-        category: newEvent.category,
-        price: Number.parseFloat(newEvent.price),
-        maxAttendees: Number.parseInt(newEvent.maxAttendees),
-        currentAttendees: 0,
-        imageUrl: newEvent.imageUrl || "/placeholder.svg?height=400&width=600",
+        title: formData.title,
+        description: formData.description,
+        date: new Date(formData.date + 'T' + formData.time),
+        time: formData.time,
+        location: formData.location,
+        category: formData.category,
+        price: parseFloat(formData.price) || 0,
+        maxAttendees: parseInt(formData.maxAttendees) || 0,
+        currentAttendees: editingEvent?.currentAttendees || 0,
+        imageUrl: formData.imageUrl || "/placeholder.svg",
         organizerId: user.id,
-        organizerName: user.name,
+        organizerName: user.name || user.email || "Unknown Organizer",
       }
 
-      await createEvent(eventData)
-      await loadEvents() // Reload events
+      if (editingEvent) {
+        await updateEvent(editingEvent.id!, eventData)
+        console.log("Event updated successfully")
+      } else {
+        await createEvent(eventData)
+        console.log("Event created successfully")
+      }
 
-      // Reset form
-      setNewEvent({
-        title: "",
-        description: "",
-        date: "",
-        time: "",
-        location: "",
-        category: "",
-        price: "",
-        maxAttendees: "",
-        imageUrl: "",
-      })
+      setShowCreateDialog(false)
+      resetForm()
+      await loadEvents()
     } catch (error) {
-      console.error("Failed to create event:", error)
-      alert("Failed to create event. Please try again.")
+      console.error("Failed to save event:", error)
+      alert("Failed to save event. Please try again.")
     } finally {
-      setIsCreating(false)
+      setFormLoading(false)
     }
   }
 
-  const handleUpdateEvent = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!editingEvent) return
-
+  const handleDeleteEvent = async (event: Event) => {
     try {
-      setIsUpdating(true)
-      await updateEvent(editingEvent.id!, editingEvent)
-      await loadEvents() // Reload events
-      setEditingEvent(null)
-    } catch (error) {
-      console.error("Failed to update event:", error)
-      alert("Failed to update event. Please try again.")
-    } finally {
-      setIsUpdating(false)
-    }
-  }
-
-  const handleDeleteEvent = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this event?")) return
-
-    try {
-      await deleteEvent(id)
-      await loadEvents() // Reload events
+      if (!event.id) return
+      await deleteEvent(event.id)
+      console.log("Event deleted successfully")
+      setDeleteConfirmEvent(null)
+      await loadEvents()
     } catch (error) {
       console.error("Failed to delete event:", error)
       alert("Failed to delete event. Please try again.")
     }
   }
 
-  const handleLogout = async () => {
-    await logout()
-    router.push("/")
-  }
-
-  if (!user || user.role !== "organizer") {
+  if (isLoading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center px-4 sm:px-6 lg:px-8">
-        <Card className="w-full max-w-sm sm:max-w-md">
-          <CardHeader className="px-4 sm:px-6">
-            <CardTitle className="text-lg sm:text-xl">Access Denied</CardTitle>
-            <CardDescription className="text-sm sm:text-base">
-              You need organizer privileges to access this page.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="px-4 sm:px-6">
-            <Alert>
-              <AlertDescription className="text-sm">
-                Please login with organizer credentials to continue.
-              </AlertDescription>
-            </Alert>
-            <div className="mt-4 space-y-2">
-              <Link href="/login">
-                <Button className="w-full text-sm sm:text-base">Go to Login</Button>
-              </Link>
-              <Link href="/">
-                <Button variant="outline" className="w-full bg-transparent text-sm sm:text-base">
-                  Back to Home
-                </Button>
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
       </div>
     )
   }
 
-  const totalRevenue = 0
-  const totalBookings = 0
-  const totalTicketsSold = 0
-  const organizerEarnings = 0
+  if (!user || user.role !== "organizer") {
+    return null // Will redirect via useEffect
+  }
+
+  const totalAttendees = events.reduce((sum, event) => sum + event.currentAttendees, 0)
+  const totalRevenue = events.reduce((sum, event) => sum + (event.currentAttendees * event.price), 0)
+  const upcomingEvents = events.filter(event => event.date >= new Date())
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50">
+    <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between space-y-4 sm:space-y-0">
-            <div className="flex items-center space-x-4">
-              <Avatar className="h-12 w-12">
-                <AvatarImage src={user.profileImage || "/placeholder.svg"} alt={user.name} />
-                <AvatarFallback className="text-lg">{user.name.charAt(0).toUpperCase()}</AvatarFallback>
-              </Avatar>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-bold font-serif">Organizer Dashboard</h1>
-                <p className="text-emerald-100 text-sm sm:text-base mt-1">Welcome back, {user.name}</p>
-              </div>
+      <div className="bg-background border-b border-border">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold text-foreground">Organizer Dashboard</h1>
+              <p className="text-muted-foreground mt-1">
+                Welcome back, {user.name || user.email}
+              </p>
             </div>
-            <div className="flex items-center space-x-2 sm:space-x-4">
+            <div className="flex items-center space-x-4">
               <Link href="/">
-                <Button variant="secondary" size="sm" className="text-xs sm:text-sm">
-                  View Site
+                <Button variant="outline" className="bg-transparent">
+                  View Homepage
                 </Button>
               </Link>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleLogout}
-                className="border-white/20 text-white hover:bg-white/10 text-xs sm:text-sm bg-transparent"
-              >
-                Logout
+              <Button onClick={handleCreateEvent} className="bg-primary text-primary-foreground">
+                <Plus className="h-4 w-4 mr-2" />
+                Create Event
               </Button>
             </div>
           </div>
         </div>
-      </header>
+      </div>
 
-      <div className="max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Stats Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-6 sm:mb-8">
-          <Card className="bg-white shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="p-4 sm:p-6">
-              <div className="flex items-center space-x-3 sm:space-x-4">
-                <div className="p-3 bg-blue-100 rounded-lg">
-                  <Calendar className="h-5 w-5 sm:h-6 sm:w-6 text-blue-600" />
-                </div>
-                <div>
-                  <p className="text-xs sm:text-sm text-gray-600 font-medium">My Events</p>
-                  <p className="text-2xl sm:text-3xl font-bold text-gray-900">{events.length}</p>
-                </div>
-              </div>
-            </CardContent>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-2xl font-bold">{events.length}</CardTitle>
+              <CardDescription>Total Events</CardDescription>
+            </CardHeader>
           </Card>
-
-          <Card className="bg-white shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="p-4 sm:p-6">
-              <div className="flex items-center space-x-3 sm:space-x-4">
-                <div className="p-3 bg-green-100 rounded-lg">
-                  <Users className="h-5 w-5 sm:h-6 sm:w-6 text-green-600" />
-                </div>
-                <div>
-                  <p className="text-xs sm:text-sm text-gray-600 font-medium">Total Attendees</p>
-                  <p className="text-2xl sm:text-3xl font-bold text-gray-900">
-                    {events.reduce((sum, event) => sum + event.currentAttendees, 0)}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-2xl font-bold">{upcomingEvents.length}</CardTitle>
+              <CardDescription>Upcoming Events</CardDescription>
+            </CardHeader>
           </Card>
-
-          <Card className="bg-white shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="p-4 sm:p-6">
-              <div className="flex items-center space-x-3 sm:space-x-4">
-                <div className="p-3 bg-purple-100 rounded-lg">
-                  <TrendingUp className="h-5 w-5 sm:h-6 sm:w-6 text-purple-600" />
-                </div>
-                <div>
-                  <p className="text-xs sm:text-sm text-gray-600 font-medium">Avg. Attendance</p>
-                  <p className="text-2xl sm:text-3xl font-bold text-gray-900">
-                    {events.length > 0
-                      ? Math.round(events.reduce((sum, event) => sum + event.currentAttendees, 0) / events.length)
-                      : 0}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-2xl font-bold">{totalAttendees}</CardTitle>
+              <CardDescription>Total Attendees</CardDescription>
+            </CardHeader>
           </Card>
-
-          <Card className="bg-white shadow-lg hover:shadow-xl transition-shadow">
-            <CardContent className="p-4 sm:p-6">
-              <div className="flex items-center space-x-3 sm:space-x-4">
-                <div className="p-3 bg-orange-100 rounded-lg">
-                  <DollarSign className="h-5 w-5 sm:h-6 sm:w-6 text-orange-600" />
-                </div>
-                <div>
-                  <p className="text-xs sm:text-sm text-gray-600 font-medium">Total Revenue</p>
-                  <p className="text-2xl sm:text-3xl font-bold text-gray-900">
-                    ${events.reduce((sum, event) => sum + event.price * event.currentAttendees, 0).toFixed(2)}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-2xl font-bold">${totalRevenue}</CardTitle>
+              <CardDescription>Total Revenue</CardDescription>
+            </CardHeader>
           </Card>
         </div>
 
-        <Tabs defaultValue="events" className="space-y-4 sm:space-y-6">
-          <TabsList className="grid w-full grid-cols-3 bg-white shadow-sm">
-            <TabsTrigger value="events" className="text-xs sm:text-sm">
-              My Events
-            </TabsTrigger>
-            <TabsTrigger value="create" className="text-xs sm:text-sm">
-              Create Event
-            </TabsTrigger>
-            <TabsTrigger value="account" className="text-xs sm:text-sm">
-              Account
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="events">
-            <Card className="bg-white shadow-lg">
-              <CardHeader className="px-4 sm:px-6 bg-gradient-to-r from-emerald-50 to-teal-50">
-                <CardTitle className="text-lg sm:text-xl text-gray-900">My Events</CardTitle>
-                <CardDescription className="text-sm sm:text-base text-gray-600">
-                  Manage your created events
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 sm:px-6">
-                {loading ? (
-                  <div className="text-center py-12">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-600 mx-auto"></div>
-                    <p className="mt-4 text-gray-600">Loading events...</p>
-                  </div>
-                ) : events.length === 0 ? (
-                  <div className="text-center py-12">
-                    <Calendar className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
-                    <h3 className="text-xl font-semibold mb-2">No events yet</h3>
-                    <p className="text-muted-foreground mb-4">Create your first event to get started!</p>
-                    <Button onClick={() => document.querySelector('[value="create"]')?.click()}>
-                      <Plus className="h-4 w-4 mr-2" />
-                      Create Event
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {events.map((event) => (
-                      <div
-                        key={event.id}
-                        className="flex flex-col lg:flex-row items-start lg:items-center justify-between p-4 sm:p-6 border border-gray-200 rounded-lg hover:shadow-md transition-shadow space-y-4 lg:space-y-0"
-                      >
-                        <div className="flex items-start space-x-4 flex-1">
-                          <div className="relative w-20 h-20 rounded-lg overflow-hidden flex-shrink-0">
-                            <LazyImage src={event.imageUrl} alt={event.title} className="w-full h-full object-cover" />
+        {/* Events Section */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle>Your Events</CardTitle>
+                <CardDescription>Manage all your created events</CardDescription>
+              </div>
+              <Button onClick={handleCreateEvent} className="bg-primary text-primary-foreground">
+                <Plus className="h-4 w-4 mr-2" />
+                New Event
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <div className="text-center py-8">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+                <p className="text-muted-foreground">Loading your events...</p>
+              </div>
+            ) : error ? (
+              <div className="text-center py-8">
+                <p className="text-red-600 mb-4">{error}</p>
+                <Button onClick={loadEvents} variant="outline">
+                  Try Again
+                </Button>
+              </div>
+            ) : events.length === 0 ? (
+              <div className="text-center py-12">
+                <CalendarDays className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                <h3 className="text-lg font-medium text-foreground mb-2">No events yet</h3>
+                <p className="text-muted-foreground mb-6">Create your first event to get started</p>
+                <Button onClick={handleCreateEvent} className="bg-primary text-primary-foreground">
+                  <Plus className="h-4 w-4 mr-2" />
+                  Create Your First Event
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {events.map((event) => (
+                  <Card key={event.id} className="border border-border">
+                    <CardContent className="p-6">
+                      <div className="flex items-start justify-between">
+                        <div className="flex space-x-4 flex-1">
+                          <div className="w-20 h-20 rounded-lg overflow-hidden bg-muted flex-shrink-0">
+                            <LazyImage
+                              src={event.imageUrl || "/placeholder.svg"}
+                              alt={event.title}
+                              className="w-full h-full object-cover"
+                            />
                           </div>
-                          <div className="flex-1 space-y-2">
-                            <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-4">
-                              <h3 className="font-semibold text-base sm:text-lg text-gray-900">{event.title}</h3>
-                              <Badge variant="secondary" className="text-xs w-fit">
-                                {event.category}
-                              </Badge>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-start justify-between mb-2">
+                              <h3 className="text-lg font-semibold text-foreground truncate">{event.title}</h3>
+                              <Badge variant="outline" className="ml-2">{event.category}</Badge>
                             </div>
-                            <p className="text-sm text-gray-600 line-clamp-2">{event.description}</p>
-                            <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs text-gray-500">
-                              <span className="flex items-center space-x-1">
-                                <Calendar className="h-3 w-3" />
-                                <span>
-                                  {event.date.toLocaleDateString()} at {event.time}
-                                </span>
-                              </span>
-                              <span className="flex items-center space-x-1">
-                                <MapPin className="h-3 w-3" />
-                                <span>{event.location}</span>
-                              </span>
-                              <span className="flex items-center space-x-1">
-                                <Users className="h-3 w-3" />
-                                <span>
-                                  {event.currentAttendees}/{event.maxAttendees} attendees
-                                </span>
-                              </span>
-                              <span className="flex items-center space-x-1">
-                                <DollarSign className="h-3 w-3" />
-                                <span>${event.price}</span>
-                              </span>
+                            <p className="text-muted-foreground text-sm mb-3 line-clamp-2">{event.description}</p>
+                            <div className="grid grid-cols-2 gap-4 text-sm">
+                              <div className="flex items-center space-x-2">
+                                <CalendarDays className="h-4 w-4 text-muted-foreground" />
+                                <span>{event.date.toLocaleDateString()}</span>
+                              </div>
+                              <div className="flex items-center space-x-2">
+                                <Clock className="h-4 w-4 text-muted-foreground" />
+                                <span>{event.time}</span>
+                              </div>
+                              <div className="flex items-center space-x-2">
+                                <MapPin className="h-4 w-4 text-muted-foreground" />
+                                <span className="truncate">{event.location}</span>
+                              </div>
+                              <div className="flex items-center space-x-2">
+                                <Users className="h-4 w-4 text-muted-foreground" />
+                                <span>{event.currentAttendees}/{event.maxAttendees}</span>
+                              </div>
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center space-x-2 w-full lg:w-auto justify-end">
+                        <div className="flex items-center space-x-2 ml-4">
                           <Link href={`/events/${event.id}`}>
                             <Button variant="outline" size="sm" className="bg-transparent">
-                              <Eye className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
-                              View
+                              <Eye className="h-4 w-4" />
                             </Button>
                           </Link>
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setEditingEvent(event)}
+                            onClick={() => handleEditEvent(event)}
                             className="bg-transparent"
                           >
-                            <Edit className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
-                            Edit
+                            <Edit className="h-4 w-4" />
                           </Button>
-                          <Button variant="destructive" size="sm" onClick={() => handleDeleteEvent(event.id!)}>
-                            <Trash2 className="h-3 w-3 sm:h-4 sm:w-4 mr-1" />
-                            Delete
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDeleteConfirmEvent(event)}
+                            className="bg-transparent hover:bg-red-50 hover:text-red-600 hover:border-red-200"
+                          >
+                            <Trash2 className="h-4 w-4" />
                           </Button>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Edit Event Modal */}
-            {editingEvent && (
-              <Card className="bg-white shadow-lg mt-6">
-                <CardHeader className="px-4 sm:px-6 bg-gradient-to-r from-blue-50 to-indigo-50">
-                  <CardTitle className="text-lg sm:text-xl text-gray-900">Edit Event</CardTitle>
-                  <CardDescription className="text-sm sm:text-base text-gray-600">
-                    Update your event details
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="px-4 sm:px-6">
-                  <form onSubmit={handleUpdateEvent} className="space-y-6">
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-title">Event Title</Label>
-                        <Input
-                          id="edit-title"
-                          value={editingEvent.title}
-                          onChange={(e) => setEditingEvent({ ...editingEvent, title: e.target.value })}
-                          required
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-category">Category</Label>
-                        <Select
-                          value={editingEvent.category}
-                          onValueChange={(value) => setEditingEvent({ ...editingEvent, category: value })}
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Music">Music</SelectItem>
-                            <SelectItem value="Technology">Technology</SelectItem>
-                            <SelectItem value="Sports">Sports</SelectItem>
-                            <SelectItem value="Theater">Theater</SelectItem>
-                            <SelectItem value="Dining">Dining</SelectItem>
-                            <SelectItem value="Art">Art</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="edit-description">Description</Label>
-                      <Textarea
-                        id="edit-description"
-                        value={editingEvent.description}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, description: e.target.value })}
-                        className="min-h-[100px]"
-                        required
-                      />
-                    </div>
-
-                    <ImageUpload
-                      currentImage={editingEvent.imageUrl}
-                      onImageUpload={(url) => setEditingEvent({ ...editingEvent, imageUrl: url })}
-                    />
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-date">Date</Label>
-                        <Input
-                          id="edit-date"
-                          type="date"
-                          value={editingEvent.date.toISOString().split("T")[0]}
-                          onChange={(e) => setEditingEvent({ ...editingEvent, date: new Date(e.target.value) })}
-                          required
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-time">Time</Label>
-                        <Input
-                          id="edit-time"
-                          type="time"
-                          value={editingEvent.time}
-                          onChange={(e) => setEditingEvent({ ...editingEvent, time: e.target.value })}
-                          required
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-price">Price ($)</Label>
-                        <Input
-                          id="edit-price"
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={editingEvent.price}
-                          onChange={(e) =>
-                            setEditingEvent({ ...editingEvent, price: Number.parseFloat(e.target.value) })
-                          }
-                          required
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-maxAttendees">Max Attendees</Label>
-                        <Input
-                          id="edit-maxAttendees"
-                          type="number"
-                          min="1"
-                          value={editingEvent.maxAttendees}
-                          onChange={(e) =>
-                            setEditingEvent({ ...editingEvent, maxAttendees: Number.parseInt(e.target.value) })
-                          }
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="edit-location">Location</Label>
-                      <Input
-                        id="edit-location"
-                        value={editingEvent.location}
-                        onChange={(e) => setEditingEvent({ ...editingEvent, location: e.target.value })}
-                        required
-                      />
-                    </div>
-
-                    <div className="flex items-center space-x-4">
-                      <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700" disabled={isUpdating}>
-                        {isUpdating ? "Updating..." : "Update Event"}
-                      </Button>
-                      <Button type="button" variant="outline" onClick={() => setEditingEvent(null)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                </CardContent>
-              </Card>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
             )}
-          </TabsContent>
-
-          <TabsContent value="create">
-            <Card className="bg-white shadow-lg">
-              <CardHeader className="px-4 sm:px-6 bg-gradient-to-r from-purple-50 to-pink-50">
-                <CardTitle className="text-lg sm:text-xl text-gray-900">Create New Event</CardTitle>
-                <CardDescription className="text-sm sm:text-base text-gray-600">
-                  Add a new event to your portfolio
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 sm:px-6">
-                <form onSubmit={handleCreateEvent} className="space-y-6">
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <Label htmlFor="title">Event Title</Label>
-                      <Input
-                        id="title"
-                        value={newEvent.title}
-                        onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-                        placeholder="Enter event title"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="category">Category</Label>
-                      <Select
-                        value={newEvent.category}
-                        onValueChange={(value) => setNewEvent({ ...newEvent, category: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Music">Music</SelectItem>
-                          <SelectItem value="Technology">Technology</SelectItem>
-                          <SelectItem value="Sports">Sports</SelectItem>
-                          <SelectItem value="Theater">Theater</SelectItem>
-                          <SelectItem value="Dining">Dining</SelectItem>
-                          <SelectItem value="Art">Art</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="description">Description</Label>
-                    <Textarea
-                      id="description"
-                      value={newEvent.description}
-                      onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })}
-                      placeholder="Describe your event"
-                      className="min-h-[100px]"
-                      required
-                    />
-                  </div>
-
-                  <ImageUpload onImageUpload={(url) => setNewEvent({ ...newEvent, imageUrl: url })} />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="date">Date</Label>
-                      <Input
-                        id="date"
-                        type="date"
-                        value={newEvent.date}
-                        onChange={(e) => setNewEvent({ ...newEvent, date: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="time">Time</Label>
-                      <Input
-                        id="time"
-                        type="time"
-                        value={newEvent.time}
-                        onChange={(e) => setNewEvent({ ...newEvent, time: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="price">Price ($)</Label>
-                      <Input
-                        id="price"
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={newEvent.price}
-                        onChange={(e) => setNewEvent({ ...newEvent, price: e.target.value })}
-                        placeholder="0.00"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="maxAttendees">Max Attendees</Label>
-                      <Input
-                        id="maxAttendees"
-                        type="number"
-                        min="1"
-                        value={newEvent.maxAttendees}
-                        onChange={(e) => setNewEvent({ ...newEvent, maxAttendees: e.target.value })}
-                        placeholder="100"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="location">Location</Label>
-                    <Input
-                      id="location"
-                      value={newEvent.location}
-                      onChange={(e) => setNewEvent({ ...newEvent, location: e.target.value })}
-                      placeholder="Enter event location"
-                      required
-                    />
-                  </div>
-
-                  <Button
-                    type="submit"
-                    className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white py-3"
-                    disabled={isCreating}
-                  >
-                    <Plus className="h-4 w-4 mr-2" />
-                    {isCreating ? "Creating Event..." : "Create Event"}
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="account">
-            <Card className="bg-white shadow-lg">
-              <CardHeader className="px-4 sm:px-6 bg-gradient-to-r from-orange-50 to-red-50">
-                <CardTitle className="text-lg sm:text-xl text-gray-900">Account Settings</CardTitle>
-                <CardDescription className="text-sm sm:text-base text-gray-600">
-                  Manage your account information
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 sm:px-6">
-                <div className="space-y-8">
-                  <div className="flex items-center space-x-6">
-                    <Avatar className="h-20 w-20">
-                      <AvatarImage src={user.profileImage || "/placeholder.svg"} alt={user.name} />
-                      <AvatarFallback className="text-2xl">{user.name.charAt(0).toUpperCase()}</AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <h3 className="text-xl font-semibold">{user.name}</h3>
-                      <p className="text-gray-600">{user.email}</p>
-                      <Badge variant="outline" className="mt-2">
-                        Event Organizer
-                      </Badge>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
+          </CardContent>
+        </Card>
       </div>
+
+      {/* Create/Edit Event Dialog */}
+      <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{editingEvent ? "Edit Event" : "Create New Event"}</DialogTitle>
+            <DialogDescription>
+              {editingEvent ? "Update your event details" : "Fill in the details for your new event"}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleFormSubmit} className="space-y-6">
+            <div className="grid grid-cols-1 gap-4">
+              <div>
+                <Label htmlFor="title">Event Title *</Label>
+                <Input
+                  id="title"
+                  value={formData.title}
+                  onChange={(e) => handleInputChange("title", e.target.value)}
+                  placeholder="Enter event title"
+                  required
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="description">Description *</Label>
+                <Textarea
+                  id="description"
+                  value={formData.description}
+                  onChange={(e) => handleInputChange("description", e.target.value)}
+                  placeholder="Describe your event"
+                  rows={3}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="date">Date *</Label>
+                  <Input
+                    id="date"
+                    type="date"
+                    value={formData.date}
+                    onChange={(e) => handleInputChange("date", e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="time">Time *</Label>
+                  <Input
+                    id="time"
+                    type="time"
+                    value={formData.time}
+                    onChange={(e) => handleInputChange("time", e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="location">Location *</Label>
+                <Input
+                  id="location"
+                  value={formData.location}
+                  onChange={(e) => handleInputChange("location", e.target.value)}
+                  placeholder="Event venue or address"
+                  required
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="category">Category *</Label>
+                <Select value={formData.category} onValueChange={(value) => handleInputChange("category", value)}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select event category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((category) => (
+                      <SelectItem key={category} value={category}>
+                        {category}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="price">Ticket Price ($) *</Label>
+                  <Input
+                    id="price"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.price}
+                    onChange={(e) => handleInputChange("price", e.target.value)}
+                    placeholder="0.00"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="maxAttendees">Max Attendees *</Label>
+                  <Input
+                    id="maxAttendees"
+                    type="number"
+                    min="1"
+                    value={formData.maxAttendees}
+                    onChange={(e) => handleInputChange("maxAttendees", e.target.value)}
+                    placeholder="100"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="imageUrl">Event Image URL</Label>
+                <Input
+                  id="imageUrl"
+                  type="url"
+                  value={formData.imageUrl}
+                  onChange={(e) => handleInputChange("imageUrl", e.target.value)}
+                  placeholder="https://example.com/image.jpg"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end space-x-3 pt-4 border-t">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowCreateDialog(false)
+                  resetForm()
+                }}
+                disabled={formLoading}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={formLoading} className="bg-primary text-primary-foreground">
+                {formLoading ? "Saving..." : editingEvent ? "Update Event" : "Create Event"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={!!deleteConfirmEvent} onOpenChange={(open) => !open && setDeleteConfirmEvent(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Event</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete "{deleteConfirmEvent?.title}"? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end space-x-3">
+            <Button variant="outline" onClick={() => setDeleteConfirmEvent(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteConfirmEvent && handleDeleteEvent(deleteConfirmEvent)}
+            >
+              Delete Event
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

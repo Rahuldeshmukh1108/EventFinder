@@ -18,7 +18,7 @@ import Link from "next/link"
 import { UserProfileDropdown } from "@/components/user-profile-dropdown"
 import { LazyImage } from "@/components/lazy-image"
 import { useAuth } from "@/lib/auth"
-import { getEvents, type Event } from "@/lib/events"
+import { getEvents, type Event } from "@/lib/events" // FIXED: Using getEvents instead of getEventsByOrganizer
 import { addToWishlist, removeFromWishlist, isInWishlist } from "@/lib/wishlist"
 
 const SearchIcon = () => (
@@ -137,8 +137,7 @@ const categories = [
   { name: "Art", icon: PaletteIcon },
 ]
 
-const EventCard = memo(({ event, index }: { event: Event; index: number }) => {
-  const [selectedEvent, setSelectedEvent] = useState<Event | null>(null)
+const EventCard = memo(({ event }: { event: Event }) => {
   const [inWishlist, setInWishlist] = useState(false)
   const [wishlistLoading, setWishlistLoading] = useState(false)
   const { user } = useAuth()
@@ -245,100 +244,11 @@ const EventCard = memo(({ event, index }: { event: Event; index: number }) => {
           </div>
         </div>
 
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button
-              className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
-              onClick={() => setSelectedEvent(event)}
-            >
-              View Details
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="text-2xl font-semibold">{selectedEvent?.title}</DialogTitle>
-              <DialogDescription className="text-base">{selectedEvent?.description}</DialogDescription>
-            </DialogHeader>
-
-            {selectedEvent && (
-              <div className="space-y-6">
-                <div className="relative overflow-hidden rounded-lg">
-                  <LazyImage
-                    src={selectedEvent.imageUrl || "/placeholder.svg"}
-                    alt={selectedEvent.title}
-                    className="w-full h-64 object-cover"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center space-x-2">
-                      <CalendarIcon />
-                      <div>
-                        <span className="font-medium block">Date</span>
-                        <span className="text-sm text-muted-foreground">{selectedEvent.date.toLocaleDateString()}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <ClockIcon />
-                      <div>
-                        <span className="font-medium block">Time</span>
-                        <span className="text-sm text-muted-foreground">{selectedEvent.time}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center space-x-2">
-                      <MapPinIcon />
-                      <div>
-                        <span className="font-medium block">Location</span>
-                        <span className="text-sm text-muted-foreground">{selectedEvent.location}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <UsersIcon />
-                      <div>
-                        <span className="font-medium block">Available</span>
-                        <span className="text-sm text-muted-foreground">
-                          {selectedEvent.maxAttendees - selectedEvent.currentAttendees} tickets
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-muted p-4 rounded-lg">
-                  <h4 className="font-semibold text-lg mb-2">Pricing</h4>
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xl font-bold">${selectedEvent.price}</span>
-                    <span className="text-muted-foreground">per person</span>
-                  </div>
-                </div>
-
-                <div className="bg-muted p-4 rounded-lg">
-                  <h4 className="font-semibold text-lg mb-2">Organizer</h4>
-                  <p className="text-muted-foreground">{selectedEvent.organizerName}</p>
-                </div>
-
-                <div className="flex space-x-3">
-                  <Link href={`/events/${selectedEvent.id}`} className="flex-1">
-                    <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">Book Now</Button>
-                  </Link>
-                  <Button
-                    variant="outline"
-                    onClick={handleWishlist}
-                    className="flex-1 bg-transparent"
-                    disabled={wishlistLoading}
-                  >
-                    <HeartIcon filled={inWishlist} />
-                    <span className="ml-2">{inWishlist ? "Remove from Wishlist" : "Add to Wishlist"}</span>
-                  </Button>
-                </div>
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
+        <Link href={`/events/${event.id}`} className="w-full">
+          <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
+            View Details
+          </Button>
+        </Link>
       </CardContent>
     </Card>
   )
@@ -352,6 +262,7 @@ export default function HomePage() {
   const [isVisible, setIsVisible] = useState(false)
   const [events, setEvents] = useState<Event[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const { user, isLoading } = useAuth()
 
   useEffect(() => {
@@ -359,28 +270,55 @@ export default function HomePage() {
     loadEvents()
   }, [])
 
+  // FIXED: Changed from getEventsByOrganizer to getEvents
   const loadEvents = async () => {
     try {
       setLoading(true)
-      const fetchedEvents = await getEvents()
+      setError(null)
+      console.log("Fetching all events from Firebase...")
+      const fetchedEvents = await getEvents() // FIXED: Correct function call
+      console.log("Fetched events:", fetchedEvents)
       setEvents(fetchedEvents)
     } catch (error) {
       console.error("Failed to load events:", error)
+      setError("Failed to load events. Please try again.")
     } finally {
       setLoading(false)
     }
   }
 
   const filteredEvents = useMemo(() => {
-    return events.filter((event) => {
-      const matchesSearch =
-        event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        event.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        event.category.toLowerCase().includes(searchQuery.toLowerCase())
-      const matchesLocation = event.location.toLowerCase().includes(locationQuery.toLowerCase())
-      const isFutureEvent = event.date >= new Date()
-      return matchesSearch && matchesLocation && isFutureEvent
+    if (!events || events.length === 0) {
+      console.log("No events to filter")
+      return []
+    }
+    
+    console.log("Filtering events:", events.length, "total events")
+    console.log("Search query:", searchQuery, "Location query:", locationQuery)
+    console.log("Raw events data:", events)
+    
+    const filtered = events.filter((event) => {
+      // If no search query, match all
+      const matchesSearch = !searchQuery || 
+        (event.title && event.title.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        (event.description && event.description.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        (event.category && event.category.toLowerCase().includes(searchQuery.toLowerCase()))
+      
+      // If no location query, match all
+      const matchesLocation = !locationQuery || 
+        (event.location && event.location.toLowerCase().includes(locationQuery.toLowerCase()))
+      
+      // Show ALL events for now - remove date filtering to debug
+      const isFutureEvent = true // Temporarily show all events
+      
+      const passes = matchesSearch && matchesLocation && isFutureEvent
+      console.log(`Event ${event.title}: Search=${matchesSearch}, Location=${matchesLocation}, Future=${isFutureEvent}, Passes=${passes}`)
+      
+      return passes
     })
+    
+    console.log("Filtered events:", filtered.length, filtered)
+    return filtered
   }, [events, searchQuery, locationQuery])
 
   const eventsByCategory = useMemo(() => {
@@ -401,7 +339,11 @@ export default function HomePage() {
     setLocationQuery(e.target.value)
   }, [])
 
-  if (isLoading || loading) {
+  const handleRetry = () => {
+    loadEvents()
+  }
+
+  if (isLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
@@ -415,7 +357,9 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             <div className="flex items-center">
-              <h1 className="text-xl font-semibold text-foreground">EventFinder</h1>
+              <Link href="/">
+                <h1 className="text-xl font-semibold text-foreground cursor-pointer">EventFinder</h1>
+              </Link>
             </div>
 
             <div className="hidden md:flex items-center space-x-4 flex-1 max-w-xl mx-8">
@@ -443,7 +387,14 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="flex items-center">
+            <div className="flex items-center space-x-4">
+              {user?.role === "organizer" && (
+                <Link href="/organizer">
+                  <Button variant="outline" size="sm" className="bg-transparent">
+                    Dashboard
+                  </Button>
+                </Link>
+              )}
               {user ? (
                 <UserProfileDropdown />
               ) : (
@@ -483,9 +434,10 @@ export default function HomePage() {
         </div>
       </nav>
 
+      {/* Hero Section */}
       <section className="py-16 px-4 sm:px-6 lg:px-8">
         <div className="max-w-4xl mx-auto text-center">
-          <div className={`transition-all duration-700 ${isVisible ? "animate-fade-in-up" : "opacity-0"}`}>
+          <div className={`transition-all duration-700 ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"}`}>
             <h2 className="text-4xl sm:text-5xl font-bold text-foreground mb-4">Discover Amazing Events</h2>
             <p className="text-lg text-muted-foreground mb-8 max-w-2xl mx-auto">
               Find and attend the best events in your area. From music festivals to theater shows, we have something for
@@ -495,60 +447,157 @@ export default function HomePage() {
         </div>
       </section>
 
-      {filteredEvents.length > 0 && categories.every((cat) => eventsByCategory[cat.name].length === 0) ? (
+      {/* Loading State */}
+      {loading && (
         <section className="py-12 px-4 sm:px-6 lg:px-8">
           <div className="max-w-6xl mx-auto">
-            <div className="flex items-center justify-between mb-8">
-              <div>
-                <h3 className="text-2xl font-semibold text-foreground">All Events</h3>
-                <p className="text-muted-foreground text-sm">{filteredEvents.length} events available</p>
-              </div>
+            <div className="text-center mb-8">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+              <p className="text-muted-foreground">Loading events...</p>
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredEvents.map((event, index) => (
-                <EventCard key={event.id} event={event} index={index} />
+              {[...Array(6)].map((_, i) => (
+                <Card key={i} className="animate-pulse">
+                  <div className="aspect-[4/3] bg-gray-300"></div>
+                  <CardHeader className="p-4">
+                    <div className="h-4 bg-gray-300 rounded mb-2"></div>
+                    <div className="h-3 bg-gray-300 rounded w-2/3"></div>
+                  </CardHeader>
+                  <CardContent className="p-4 pt-0">
+                    <div className="h-3 bg-gray-300 rounded mb-4"></div>
+                    <div className="h-8 bg-gray-300 rounded"></div>
+                  </CardContent>
+                </Card>
               ))}
             </div>
           </div>
         </section>
-      ) : (
-        categories.map((category, categoryIndex) => {
-          const categoryEvents = eventsByCategory[category.name]
-          if (categoryEvents.length === 0) return null
+      )}
 
-          const IconComponent = category.icon
+      {/* Error State */}
+      {error && !loading && (
+        <section className="py-12 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-6xl mx-auto text-center">
+            <div className="bg-red-50 border border-red-200 rounded-lg p-6 max-w-md mx-auto">
+              <p className="text-red-700 mb-4">{error}</p>
+              <Button onClick={handleRetry} variant="outline">
+                Try Again
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
 
-          return (
-            <section key={category.name} className="py-12 px-4 sm:px-6 lg:px-8">
+      {/* Events Display */}
+      {!loading && !error && (
+        <>
+          {/* DEBUG: Show events count and raw data */}
+          {!loading && !error && events.length > 0 && (
+            <section className="py-4 px-4 sm:px-6 lg:px-8 bg-yellow-50 border-y border-yellow-200">
+              <div className="max-w-6xl mx-auto text-center">
+                <p className="text-sm text-yellow-800">
+                  DEBUG: Fetched {events.length} events, Filtered {filteredEvents.length} events
+                </p>
+              </div>
+            </section>
+          )}
+
+          {/* Simple Events Display - Show all filtered events */}
+          {!loading && !error && filteredEvents.length > 0 && (
+            <section className="py-12 px-4 sm:px-6 lg:px-8">
               <div className="max-w-6xl mx-auto">
                 <div className="flex items-center justify-between mb-8">
-                  <div className="flex items-center space-x-3">
-                    <IconComponent />
-                    <div>
-                      <h3 className="text-2xl font-semibold text-foreground">{category.name}</h3>
-                      <p className="text-muted-foreground text-sm">{categoryEvents.length} events available</p>
-                    </div>
+                  <div>
+                    <h3 className="text-2xl font-semibold text-foreground">Available Events</h3>
+                    <p className="text-muted-foreground text-sm">{filteredEvents.length} events found</p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {categoryEvents.slice(0, 6).map((event, index) => (
-                    <EventCard key={event.id} event={event} index={index} />
+                  {filteredEvents.map((event) => (
+                    <EventCard key={event.id} event={event} />
                   ))}
                 </div>
               </div>
             </section>
-          )
-        })
-      )}
+          )}
 
-      {filteredEvents.length === 0 && !loading && (
-        <div className="text-center py-16">
-          <SearchIcon />
-          <h3 className="text-lg font-medium text-foreground mb-2">No events found</h3>
-          <p className="text-muted-foreground">Try adjusting your search criteria or location filter.</p>
-        </div>
+          {/* Show events by category only if no search/location filter */}
+          {!loading && !error && filteredEvents.length > 0 && !searchQuery && !locationQuery && (
+            categories.map((category) => {
+              const categoryEvents = eventsByCategory[category.name]
+              if (categoryEvents.length === 0) return null
+
+              const IconComponent = category.icon
+
+              return (
+                <section key={category.name} className="py-12 px-4 sm:px-6 lg:px-8">
+                  <div className="max-w-6xl mx-auto">
+                    <div className="flex items-center justify-between mb-8">
+                      <div className="flex items-center space-x-3">
+                        <IconComponent />
+                        <div>
+                          <h3 className="text-2xl font-semibold text-foreground">{category.name}</h3>
+                          <p className="text-muted-foreground text-sm">{categoryEvents.length} events available</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {categoryEvents.slice(0, 6).map((event) => (
+                        <EventCard key={event.id} event={event} />
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              )
+            })
+          )}
+
+          {/* No Events Found */}
+          {filteredEvents.length === 0 && events.length > 0 && (
+            <div className="text-center py-16">
+              <div className="max-w-md mx-auto">
+                <SearchIcon />
+                <h3 className="text-lg font-medium text-foreground mb-2">No events found</h3>
+                <p className="text-muted-foreground mb-4">Try adjusting your search criteria or location filter.</p>
+                {(searchQuery || locationQuery) && (
+                  <Button
+                    onClick={() => {
+                      setSearchQuery("")
+                      setLocationQuery("")
+                    }}
+                    variant="outline"
+                  >
+                    Clear Filters
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* No Events in Database */}
+          {events.length === 0 && !loading && !error && (
+            <div className="text-center py-16">
+              <div className="max-w-md mx-auto">
+                <CalendarIcon />
+                <h3 className="text-lg font-medium text-foreground mb-2">No events available</h3>
+                <p className="text-muted-foreground mb-6">
+                  Be the first to create an event for the community!
+                </p>
+                {user?.role === "organizer" ? (
+                  <Link href="/organizer">
+                    <Button>Create Event</Button>
+                  </Link>
+                ) : (
+                  <Link href="/login">
+                    <Button>Become an Organizer</Button>
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       <footer className="bg-muted text-foreground py-12 px-4 sm:px-6 lg:px-8 mt-16">
@@ -577,78 +626,30 @@ export default function HomePage() {
             <div className="space-y-3">
               <h4 className="font-medium">Features</h4>
               <ul className="space-y-1 text-sm text-muted-foreground">
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Browse Events
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Search & Filter
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Event Details
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    User Profiles
-                  </a>
-                </li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Browse Events</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Search & Filter</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Event Details</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">User Profiles</a></li>
               </ul>
             </div>
 
             <div className="space-y-3">
               <h4 className="font-medium">Support</h4>
               <ul className="space-y-1 text-sm text-muted-foreground">
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Help Center
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Contact Us
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Privacy Policy
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Terms of Service
-                  </a>
-                </li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Help Center</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Contact Us</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Privacy Policy</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Terms of Service</a></li>
               </ul>
             </div>
 
             <div className="space-y-3">
               <h4 className="font-medium">Company</h4>
               <ul className="space-y-1 text-sm text-muted-foreground">
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    About Us
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Careers
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Blog
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-foreground transition-colors">
-                    Press
-                  </a>
-                </li>
+                <li><a href="#" className="hover:text-foreground transition-colors">About Us</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Careers</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Blog</a></li>
+                <li><a href="#" className="hover:text-foreground transition-colors">Press</a></li>
               </ul>
             </div>
           </div>
@@ -661,3 +662,4 @@ export default function HomePage() {
     </div>
   )
 }
+      

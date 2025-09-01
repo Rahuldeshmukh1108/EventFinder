@@ -15,28 +15,35 @@ import { LazyImage } from "@/components/lazy-image"
 export default function WishlistPage() {
   const [wishlistItems, setWishlistItems] = useState<(WishlistItem & { event: Event })[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
-  const { user } = useAuth()
+  const { user, isLoading } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
+    if (isLoading) return // Wait for auth to load
+    
     if (!user) {
       router.push("/login")
       return
     }
 
     loadWishlist()
-  }, [user, router])
+  }, [user, isLoading, router])
 
   const loadWishlist = async () => {
-    if (!user) return
+    if (!user?.id) return
 
     try {
       setLoading(true)
+      setError(null)
+      console.log("Loading wishlist for user:", user.id)
       const items = await getUserWishlist(user.id)
+      console.log("Loaded wishlist items:", items)
       setWishlistItems(items)
-    } catch (error) {
+    } catch (error: any) {
       console.error("Failed to load wishlist:", error)
+      setError(error.message || "Failed to load wishlist. Please try again.")
     } finally {
       setLoading(false)
     }
@@ -47,14 +54,28 @@ export default function WishlistPage() {
 
     try {
       setRemoving(eventId)
+      console.log("Removing event from wishlist:", eventId)
       await removeFromWishlist(user.id, eventId)
       setWishlistItems((items) => items.filter((item) => item.eventId !== eventId))
-    } catch (error) {
+      console.log("Successfully removed from wishlist")
+    } catch (error: any) {
       console.error("Failed to remove from wishlist:", error)
-      alert("Failed to remove from wishlist. Please try again.")
+      alert(error.message || "Failed to remove from wishlist. Please try again.")
     } finally {
       setRemoving(null)
     }
+  }
+
+  const handleRetry = () => {
+    loadWishlist()
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      </div>
+    )
   }
 
   if (!user) {
@@ -101,7 +122,9 @@ export default function WishlistPage() {
               <Heart className="h-8 w-8" />
               <div>
                 <h1 className="text-2xl sm:text-3xl font-bold font-serif">My Wishlist</h1>
-                <p className="text-pink-100 text-sm sm:text-base mt-1">{wishlistItems.length} saved events</p>
+                <p className="text-pink-100 text-sm sm:text-base mt-1">
+                  {loading ? "Loading..." : `${wishlistItems.length} saved events`}
+                </p>
               </div>
             </div>
           </div>
@@ -109,10 +132,31 @@ export default function WishlistPage() {
       </header>
 
       <div className="max-w-7xl mx-auto py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
+        {/* Debug Info */}
+        {!loading && !error && (
+          <div className="mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+            <p className="text-sm text-blue-800">
+              DEBUG: User ID: {user.id}, Wishlist Items: {wishlistItems.length}
+            </p>
+          </div>
+        )}
+
         {loading ? (
           <div className="text-center py-12">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-pink-600 mx-auto"></div>
             <p className="mt-4 text-gray-600">Loading your wishlist...</p>
+          </div>
+        ) : error ? (
+          <div className="text-center py-12">
+            <Card className="max-w-md mx-auto">
+              <CardContent className="p-6">
+                <h3 className="text-lg font-medium text-foreground mb-2">Error Loading Wishlist</h3>
+                <p className="text-red-600 mb-4">{error}</p>
+                <Button onClick={handleRetry} variant="outline">
+                  Try Again
+                </Button>
+              </CardContent>
+            </Card>
           </div>
         ) : wishlistItems.length === 0 ? (
           <div className="text-center py-16">
@@ -179,7 +223,9 @@ export default function WishlistPage() {
                       </div>
                     </div>
 
-                    <div className="text-xs text-muted-foreground">Added {item.addedAt.toLocaleDateString()}</div>
+                    <div className="text-xs text-muted-foreground">
+                      Added {item.addedAt.toLocaleDateString()}
+                    </div>
                   </div>
 
                   <div className="flex space-x-2">
@@ -193,14 +239,30 @@ export default function WishlistPage() {
                       size="sm"
                       onClick={() => handleRemoveFromWishlist(item.eventId)}
                       disabled={removing === item.eventId}
-                      className="bg-transparent"
+                      className="bg-transparent hover:bg-red-50 hover:text-red-600 hover:border-red-200"
+                      title="Remove from wishlist"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      {removing === item.eventId ? (
+                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-red-600 border-t-transparent" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
                     </Button>
                   </div>
                 </CardContent>
               </Card>
             ))}
+          </div>
+        )}
+
+        {/* Quick Actions */}
+        {!loading && !error && wishlistItems.length > 0 && (
+          <div className="mt-8 text-center">
+            <Link href="/">
+              <Button variant="outline" className="bg-transparent">
+                Browse More Events
+              </Button>
+            </Link>
           </div>
         )}
       </div>
